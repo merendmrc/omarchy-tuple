@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "merendmrc.tuple",
+  "name": "Tuple",
+  "version": "1.3.0",
+  "author": "merendmrc",
+  "description": "Tuple from the bar: who is online, incoming and outgoing calls, who you are talking to, rooms, and going offline",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Tuple",
+    "description": "Tuple calls from the bar",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  },
+  "license": "MIT"
+}

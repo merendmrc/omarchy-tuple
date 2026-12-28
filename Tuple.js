@@ -1,0 +1,98 @@
+.pragma library
+
+// Pure helpers for the Tuple daemon's data. Everything here comes from the
+// network, so it is clipped and validated before it is shown or passed on.
+
+function clip(s, n) {
+  s = String(s === undefined || s === null ? "" : s)
+  return s.length > n ? s.slice(0, n - 1) + "…" : s
+}
+
+function isEmail(s) {
+  // The first character can't be a dash, so an address never reads as a flag.
+  return /^[^\s@"'`$\\-][^\s@"'`$\\]*@[^\s@"'`$\\]+$/.test(String(s || "")) && String(s).length < 120
+}
+
+function isSafeId(s) { return /^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$/.test(String(s || "")) }
+
+function isRoomUrl(s) { return /^https:\/\/tuple\.app\/c\/[A-Za-z0-9]+$/.test(String(s || "")) }
+
+function avatarUrl(p) {
+  const u = String(p && p.avatar_url || "")
+  return /^https:\/\/[a-z0-9]+\.cloudfront\.net\/[A-Za-z0-9]{8,64}$/.test(u) ? u : ""
+}
+
+function initials(name) {
+  const parts = String(name || "?").trim().split(/\s+/).filter(x => x)
+  const a = parts.length ? parts[0][0] : "?"
+  const b = parts.length > 1 ? parts[parts.length - 1][0] : ""
+  return (a + b).toUpperCase()
+}
+
+function personName(p) {
+  if (!p) return ""
+  return clip(p.full_name || p.name || p.short_name || p.email || "", 40)
+}
+
+function shortName(p) {
+  if (!p) return ""
+  return clip(p.short_name || String(p.full_name || p.name || p.email || "").split(" ")[0], 16)
+}
+
+function isConnected(p) {
+  const s = String(p.connection_state || "").toLowerCase()
+  return s === "" || s === "connected" || s === "joined" || s === "active"
+}
+
+// Finds the first person-shaped object (has an email) that is not me,
+// searching a bounded depth into an unknown payload such as an invite.
+function findOtherPerson(obj, myId, myEmail, depth) {
+  depth = depth || 0
+  if (!obj || typeof obj !== "object" || depth > 4) return null
+  if (!Array.isArray(obj) && typeof obj.email === "string" && obj.email !== myEmail
+      && Number(obj.id) !== myId && (obj.full_name || obj.short_name || obj.name))
+    return obj
+  const keys = Array.isArray(obj) ? obj.map((_, i) => i).slice(0, 20) : Object.keys(obj).slice(0, 40)
+  for (const k of keys) {
+    const found = findOtherPerson(obj[k], myId, myEmail, depth + 1)
+    if (found) return found
+  }
+  return null
+}
+
+function statusRank(s) { return s === "online" ? 0 : s === "busy" ? 1 : 2 }
+
+function contactList(list) {
+  return (Array.isArray(list) ? list.slice(0, 200) : [])
+    .filter(c => c && isEmail(c.email) && c.is_agent !== true)
+    .map(c => ({
+      name: personName(c),
+      email: String(c.email),
+      avatar: avatarUrl(c),
+      status: ["online", "busy", "offline"].indexOf(c.status) >= 0 ? c.status : "offline",
+      idle: c.idle === true
+    }))
+    .sort((a, b) => statusRank(a.status) - statusRank(b.status) || a.name.localeCompare(b.name))
+}
+
+// Applies a contacts update, sent as added/changed/removed deltas.
+function mergeContacts(current, delta) {
+  const array = x => Array.isArray(x) ? x : []
+  const removed = array(delta.contacts_removed).map(x => Number(typeof x === "object" && x ? x.id : x))
+  const list = array(current).filter(c => c && removed.indexOf(Number(c.id)) < 0)
+  for (const a of array(delta.contacts_added))
+    if (a && typeof a === "object" && !list.some(c => Number(c.id) === Number(a.id))) list.push(a)
+  for (const ch of array(delta.contacts_changed)) {
+    if (!ch || typeof ch !== "object") continue
+    const i = list.findIndex(c => Number(c.id) === Number(ch.id))
+    if (i >= 0) list[i] = Object.assign({}, list[i], ch)
+  }
+  return list.slice(0, 200)
+}
+
+function duration(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60
+  const pad = n => (n < 10 ? "0" : "") + n
+  return (h > 0 ? h + ":" + pad(m) : m) + ":" + pad(sec)
+}
