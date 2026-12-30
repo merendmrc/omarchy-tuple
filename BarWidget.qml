@@ -20,8 +20,15 @@ BarWidget {
     id: tuple
     strings: tr
     cardOpen: root.popupOpen
-    onPhaseChanged: if (phase === "incoming" && root.isFrontWidget()) root.popupOpen = true
+    onPhaseChanged: {
+      const front = phase === "incoming" && root.isFrontWidget()
+      if (front) root.popupOpen = true
+      ringer.active = front
+    }
   }
+
+  // Only the copy that opens the card rings, so several monitors ring once.
+  Ringer { id: ringer }
 
   // Whether this is the copy that should open for an incoming call: the one on
   // the focused monitor, or the first when that monitor has no bar. Cards open

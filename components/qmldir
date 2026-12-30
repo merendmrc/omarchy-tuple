@@ -3,5 +3,6 @@ Avatar 1.0 Avatar.qml
 Label 1.0 Label.qml
 ListRow 1.0 ListRow.qml
 OnlineSwitch 1.0 OnlineSwitch.qml
+Ringer 1.0 Ringer.qml
 RoundAction 1.0 RoundAction.qml
 SectionTitle 1.0 SectionTitle.qml

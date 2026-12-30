@@ -8,7 +8,7 @@ This is an unofficial plugin, not made or endorsed by Tuple.
 
 ## Features
 
-- Pulses in the bar and opens the card when someone calls; accept or decline there
+- Rings, pulses in the bar and opens the card when someone calls; accept or decline there
 - Mute, share your screen, and leave the call you are in
 - Call someone who is online, or join someone who is already in a call
 - Join personal and team rooms; joining your own room also copies its link
@@ -20,6 +20,7 @@ This is an unofficial plugin, not made or endorsed by Tuple.
 
 - Omarchy 4 with its Quickshell-based shell (developed on 4.0.0.alpha)
 - The Tuple Linux app, signed in, with `tuple` on the `PATH` (developed on v2026_12_21.0)
+- For the ringtone: `pw-play` (PipeWire) and the freedesktop sound theme (`sound-theme-freedesktop`)
 
 It uses Omarchy's own QML components (`qs.Ui`, `qs.Commons`), so it does not run on Ubuntu, on GNOME or KDE, in Waybar, or in a plain Quickshell setup.
 
@@ -47,7 +48,7 @@ Sharing uses `tuple share` and `tuple unshare`, which Tuple lists as deprecated 
 | `TupleClient.qml` | Follows the daemon's state and runs commands |
 | `CallCard.qml` | The card |
 | `Tuple.js` | Validating and formatting Tuple's data |
-| `components/` | Avatars, rows, buttons, colors |
+| `components/` | Avatars, rows, buttons, colors, the ringtone |
 | `i18n/` | One file per language |
 
 ```bash
