@@ -25,6 +25,8 @@ BarWidget {
       if (front) root.popupOpen = true
       ringer.active = front
     }
+    // No ringtone over the call you are in: the card alone says it.
+    onWaitingCallIdChanged: if (waitingCallId !== "" && root.isFrontWidget()) root.popupOpen = true
   }
 
   // Only the copy that opens the card rings, so several monitors ring once.

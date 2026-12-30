@@ -40,14 +40,28 @@ Item {
       ? call.participants.slice(0, 20).filter(p => p && typeof p === "object") : []
   readonly property var others: participants.filter(p => Number(p.id) !== root.myId && String(p.email || "") !== root.myEmail)
   readonly property var connectedOthers: others.filter(p => Tuple.isConnected(p))
-  readonly property var invites: raw && Array.isArray(raw.invites) ? raw.invites.slice(0, 5) : []
+  readonly property var invites: Tuple.callInvites(raw ? raw.invites : null)
   readonly property var invitePerson: invites.length > 0 ? Tuple.findOtherPerson(invites[0], root.myId, root.myEmail) : null
-  readonly property string inviteCallId: {
-    if (invites.length === 0) return ""
-    const i = invites[0]
-    const id = i.call_id || i.session_id || i.id || ""
-    return Tuple.isSafeId(id) ? String(id) : ""
+  // The call that is ringing, so that answering or declining late can't act on
+  // another one. Empty when Tuple doesn't say; commands then use its "current".
+  readonly property string ringingCallId: {
+    if (phase !== "incoming") return ""
+    if (invites.length > 0) return Tuple.inviteCallId(invites[0])
+    return call && Tuple.isSafeId(call.id) ? String(call.id) : ""
   }
+  // Someone else calling during a call. Only with an ID of its own: without
+  // one, declining would hang up the call you are in.
+  readonly property var waiting: {
+    if (phase !== "call" && phase !== "connecting" && phase !== "outgoing") return null
+    const current = call ? String(call.id || "") : ""
+    for (const i of invites) {
+      const id = Tuple.inviteCallId(i)
+      if (id !== "" && id !== current)
+        return { id: id, person: Tuple.findOtherPerson(i, root.myId, root.myEmail) }
+    }
+    return null
+  }
+  readonly property string waitingCallId: waiting ? waiting.id : ""
 
   // offline | idle | incoming | outgoing | connecting | call
   readonly property string phase: {
@@ -147,9 +161,9 @@ Item {
   function run(args) { Quickshell.execDetached(["setsid", "-f"].concat(args)) }
   function callPerson(email) { if (Tuple.isEmail(email)) run(["tuple", "call", "start", email]) }
   function joinPerson(email) { if (Tuple.isEmail(email)) run(["tuple", "call", "join", "--switch", email]) }
-  function accept() {
-    run(inviteCallId ? ["tuple", "call", "accept", "--call", inviteCallId] : ["tuple", "call", "accept"])
-  }
+  function accept(callId) { run(["tuple", "call", "accept"].concat(callId ? ["--call", callId] : [])) }
+  // Tuple has no decline command: leaving a call that is ringing declines it.
+  function decline(callId) { run(["tuple", "call", "leave"].concat(callId ? ["--call", callId] : [])) }
   function hangUp() { run(["tuple", "call", "leave"]) }
 
   // ---- Streams --------------------------------------------------------------
@@ -213,6 +227,7 @@ Item {
   function pause() {
     wantOffline = true
     restart.stop()
+    probe.running = false
     summaryProc.running = false
     rawProc.running = false
     summary = null
@@ -221,7 +236,10 @@ Item {
   }
   function resume() {
     wantOffline = false
-    // Following starts the daemon again.
+    follow()
+  }
+  // Starts the daemon too when it isn't running.
+  function follow() {
     summaryProc.running = true
     rawProc.running = true
   }
@@ -238,10 +256,7 @@ Item {
     onExited: code => {
       root.wantOffline = code === 0
       root.prefsLoaded = true
-      if (!root.wantOffline) {
-        summaryProc.running = true
-        rawProc.running = true
-      }
+      if (!root.wantOffline) root.follow()
     }
   }
 
@@ -271,14 +286,22 @@ Item {
     }
   }
 
-  // The daemon may be stopped or restarting: try again after a pause.
+  // The daemon was stopped or is restarting. Following would start it, against
+  // the wish of someone who just stopped it, so wait until it is back. Its
+  // socket file outlives it; what tells is whether anything listens there.
   Timer {
     id: restart
-    interval: 10000
-    onTriggered: {
+    interval: 5000
+    onTriggered: if (!root.wantOffline) probe.running = true
+  }
+  Process {
+    id: probe
+    running: false
+    command: ["sh", "-c", '[ -n "$(ss -xlH src "$1")" ]', "sh", Quickshell.env("XDG_RUNTIME_DIR") + "/tuple-0"]
+    onExited: code => {
       if (root.wantOffline) return
-      if (!summaryProc.running) summaryProc.running = true
-      if (!rawProc.running) rawProc.running = true
+      if (code === 0) root.follow()
+      else restart.restart()
     }
   }
 }

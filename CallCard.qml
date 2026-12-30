@@ -204,13 +204,13 @@ PopupCard {
               visible: popup.client.phase === "incoming"
               glyph: "\u{F03F5}"; label: popup.strings.t("decline")
               tint: Signals.red; filled: true
-              onTriggered: popup.client.hangUp()
+              onTriggered: popup.client.decline(popup.client.ringingCallId)
             }
             RoundAction {
               visible: popup.client.phase === "incoming"
               glyph: "\u{F03F2}"; label: popup.strings.t("accept")
               tint: Signals.green; filled: true
-              onTriggered: popup.client.accept()
+              onTriggered: popup.client.accept(popup.client.ringingCallId)
             }
             RoundAction {
               visible: popup.client.phase === "outgoing" || popup.client.phase === "connecting"
@@ -242,8 +242,43 @@ PopupCard {
               visible: popup.client.phase === "offline"
               glyph: "\u{F040A}"; label: popup.client.wantOffline ? popup.strings.t("goOnline") : popup.strings.t("startTuple")
               tint: Signals.green
-              onTriggered: popup.client.wantOffline ? popup.widget.goOnline() : popup.client.run(["tuple", "start"])
+              onTriggered: popup.client.wantOffline ? popup.widget.goOnline() : popup.client.follow()
             }
+          }
+        }
+      }
+
+      // Someone else calling during a call.
+      Column {
+        id: waitingCall
+        readonly property var person: popup.client.waiting ? popup.client.waiting.person : null
+        readonly property string personName: person ? Tuple.personName(person) : popup.strings.t("someone")
+        width: parent.width
+        visible: popup.client.waiting !== null
+        topPadding: Style.space(10)
+        spacing: Style.space(8)
+        Row {
+          anchors.horizontalCenter: parent.horizontalCenter
+          spacing: Style.space(10)
+          Avatar { name: waitingCall.personName; source: Tuple.avatarUrl(waitingCall.person) }
+          Label {
+            anchors.verticalCenter: parent.verticalCenter
+            text: popup.strings.t("card.incoming").arg(waitingCall.personName)
+            font.bold: true
+          }
+        }
+        Row {
+          anchors.horizontalCenter: parent.horizontalCenter
+          spacing: Style.space(14)
+          RoundAction {
+            glyph: "\u{F03F5}"; label: popup.strings.t("decline")
+            tint: Signals.red; filled: true
+            onTriggered: popup.client.decline(popup.client.waitingCallId)
+          }
+          RoundAction {
+            glyph: "\u{F03F2}"; label: popup.strings.t("accept")
+            tint: Signals.green; filled: true
+            onTriggered: popup.client.accept(popup.client.waitingCallId)
           }
         }
       }

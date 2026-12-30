@@ -17,8 +17,17 @@ TestCase {
     verify(Tuple.isSafeId("abc_1-2"))
     verify(!Tuple.isSafeId("--call"))
     verify(Tuple.isRoomUrl("https://tuple.app/c/abc123"))
+    verify(Tuple.isRoomUrl("https://tuple.app/c/acme/design-team"))
     verify(!Tuple.isRoomUrl("https://tuple.app.evil.test/c/abc123"))
-    compare(Tuple.avatarUrl({ avatar_url: "http://example.com/a.png" }), "")
+    verify(!Tuple.isRoomUrl("https://tuple.app/c/../login"))
+    verify(!Tuple.isRoomUrl("https://tuple.app/c/a/b/c"))
+    verify(!Tuple.isRoomUrl("https://tuple.app/c/a b"))
+    const avatar = u => Tuple.avatarUrl({ avatar_url: u })
+    for (const u of ["https://abc123.cloudfront.net/AbCd1234", "https://example.com/avatar/1f?s=80&d=404"])
+      compare(avatar(u), u)
+    for (const u of ["http://example.com/a.png", "https://192.168.1.1/a", "https://localhost/a",
+                     "https://example.com:8080/a", "https://me@example.com/a", "file:///etc/passwd"])
+      compare(avatar(u), "")
     compare(Tuple.avatarUrl(null), "")
   }
 
@@ -34,6 +43,15 @@ TestCase {
     const ada = { id: 2, email: "ada@example.com", full_name: "Ada" }
     compare(Tuple.findOtherPerson({ callee: me, caller: ada }, 1, me.email).id, 2)
     compare(Tuple.findOtherPerson({ callee: me }, 1, me.email), null)
+  }
+
+  function test_invites() {
+    compare(Tuple.inviteCallId({ id: 7, call_id: "abc-1" }), "abc-1")
+    compare(Tuple.inviteCallId({ call: { id: "c2" } }), "c2")
+    compare(Tuple.inviteCallId({ id: 7 }), "")
+    compare(Tuple.inviteCallId({ call_id: "--help" }), "")
+    compare(Tuple.callInvites([{ call_id: "a" }, { invitee_email: "x@example.com" }, null]).length, 1)
+    compare(Tuple.callInvites(undefined), [])
   }
 
   function test_contactList() {

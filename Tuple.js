@@ -15,11 +15,28 @@ function isEmail(s) {
 
 function isSafeId(s) { return /^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$/.test(String(s || "")) }
 
-function isRoomUrl(s) { return /^https:\/\/tuple\.app\/c\/[A-Za-z0-9]+$/.test(String(s || "")) }
+// A personal room is /c/<slug>, a team's is /c/<team>/<room>.
+function isRoomUrl(s) {
+  s = String(s || "")
+  return s.length <= 200 && /^https:\/\/tuple\.app\/c(\/[A-Za-z0-9_][A-Za-z0-9._~-]*){1,2}$/.test(s)
+}
 
+// Any https address on a named host: no IP addresses, ports or logins.
 function avatarUrl(p) {
   const u = String(p && p.avatar_url || "")
-  return /^https:\/\/[a-z0-9]+\.cloudfront\.net\/[A-Za-z0-9]{8,64}$/.test(u) ? u : ""
+  return u.length <= 1000 && /^https:\/\/([a-z0-9-]+\.)+[a-z]{2,}\/[A-Za-z0-9\/._~%?&=+:@,-]*$/i.test(u) ? u : ""
+}
+
+// The ID of the call an invite is for, or "" when it names none.
+function inviteCallId(i) {
+  const id = i && (i.call_id || i.session_id || (i.call && i.call.id)) || ""
+  return isSafeId(id) ? String(id) : ""
+}
+
+// Invites that are someone calling, not an email invitation to join Tuple.
+function callInvites(list) {
+  return (Array.isArray(list) ? list.slice(0, 5) : [])
+    .filter(i => i && typeof i === "object" && !i.invitee_email)
 }
 
 function initials(name) {
