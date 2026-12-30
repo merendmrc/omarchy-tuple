@@ -46,6 +46,13 @@ function initials(name) {
   return (a + b).toUpperCase()
 }
 
+// A hue from 0 to 1 that is always the same for the same name.
+function hue(name) {
+  let h = 0
+  for (const ch of String(name || "")) h = (h * 31 + ch.codePointAt(0)) % 360
+  return h / 360
+}
+
 function personName(p) {
   if (!p) return ""
   return clip(p.full_name || p.name || p.short_name || p.email || "", 40)

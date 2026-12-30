@@ -53,7 +53,7 @@ Sharing uses `tuple share` and `tuple unshare`, which Tuple lists as deprecated 
 | `TupleClient.qml` | Follows the daemon's state and runs commands |
 | `CallCard.qml` | The card |
 | `Tuple.js` | Validating and formatting Tuple's data |
-| `components/` | Avatars, rows, buttons, colors, the ringtone |
+| `components/` | The card's frame, tiles, rows, buttons and colors, the ringtone |
 | `i18n/` | One file per language |
 
 ```bash

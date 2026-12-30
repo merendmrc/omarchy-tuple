@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "merendmrc.tuple",
   "name": "Tuple",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "author": "merendmrc",
   "description": "Tuple from the bar: who is online, incoming and outgoing calls, who you are talking to, rooms, and going offline",
   "kinds": [

@@ -38,6 +38,13 @@ TestCase {
     compare(Tuple.personName({ full_name: "x".repeat(60) }).length, 40)
   }
 
+  function test_hue() {
+    compare(Tuple.hue("Ada Lovelace"), Tuple.hue("Ada Lovelace"))
+    verify(Tuple.hue("Ada Lovelace") !== Tuple.hue("Grace Hopper"))
+    for (const name of ["Ümit Şahin 🦀", "", null, "x".repeat(500)])
+      verify(Tuple.hue(name) >= 0 && Tuple.hue(name) < 1)
+  }
+
   function test_findOtherPerson() {
     const me = { id: 1, email: "me@example.com", full_name: "Me" }
     const ada = { id: 2, email: "ada@example.com", full_name: "Ada" }

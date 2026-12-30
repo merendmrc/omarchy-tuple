@@ -71,7 +71,7 @@ BarWidget {
   readonly property color phaseColor: tuple.phase === "incoming" ? Signals.red
       : tuple.phase === "outgoing" || tuple.phase === "connecting" ? Signals.amber
       : tuple.phase === "call" ? Signals.green
-      : Qt.alpha(Signals.fg, 0.6)
+      : Qt.alpha(Look.fg, 0.6)
 
   WidgetButton {
     id: button

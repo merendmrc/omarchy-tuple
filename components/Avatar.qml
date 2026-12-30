@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Effects
 import qs.Commons
-import qs.Commons as Commons
 import "../Tuple.js" as Tuple
 
 // A round photo, or initials when there is none, with a presence badge.
@@ -10,20 +9,23 @@ Item {
   property string name: ""
   property string source: ""
   property string status: ""
-  property real size: Style.space(30)
+  property real size: Style.space(36)
+  // What the badge sits on, for the ring that separates the two.
+  property color ground: Look.raised
   width: size; height: size
 
   Rectangle {
     anchors.fill: parent
     radius: width / 2
-    color: Qt.alpha(Signals.fg, 0.12)
+    // Each person keeps a color of their own.
+    color: Qt.hsla(Tuple.hue(av.name), 0.45, 0.55, 1)
     visible: photo.status !== Image.Ready
     Label {
       anchors.centerIn: parent
       text: Tuple.initials(av.name)
       font.pixelSize: Math.round(av.size * 0.38)
-      font.bold: true
-      opacity: 0.8
+      font.weight: Font.DemiBold
+      color: "white"
     }
   }
   Image {
@@ -47,11 +49,11 @@ Item {
   }
   Rectangle {
     visible: av.status !== ""
-    width: Math.round(av.size * 0.34); height: width; radius: width / 2
+    width: Math.round(av.size * 0.36); height: width; radius: width / 2
     anchors.right: parent.right; anchors.bottom: parent.bottom
-    anchors.rightMargin: -1; anchors.bottomMargin: -1
+    anchors.rightMargin: -Style.space(2); anchors.bottomMargin: -Style.space(2)
     color: Signals.statusColor(av.status)
     border.width: Math.max(2, Style.space(2))
-    border.color: Commons.Color.popups.background
+    border.color: av.ground
   }
 }

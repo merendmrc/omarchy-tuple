@@ -1,10 +1,9 @@
 import QtQuick
-import qs.Commons
 
 Text {
   textFormat: Text.PlainText
-  color: Signals.fg
-  font.family: Style.font.family
-  font.pixelSize: Style.font.body
+  color: Look.fg
+  font.family: Look.sans
+  font.pixelSize: Look.text
   elide: Text.ElideRight
 }

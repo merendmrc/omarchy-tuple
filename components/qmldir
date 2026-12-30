@@ -1,8 +1,16 @@
+singleton Look 1.0 Look.qml
 singleton Signals 1.0 Signals.qml
 Avatar 1.0 Avatar.qml
+CardFrame 1.0 CardFrame.qml
+Glyph 1.0 Glyph.qml
 Label 1.0 Label.qml
 ListRow 1.0 ListRow.qml
 OnlineSwitch 1.0 OnlineSwitch.qml
+PersonTile 1.0 PersonTile.qml
+PillAction 1.0 PillAction.qml
+Poster 1.0 Poster.qml
 Ringer 1.0 Ringer.qml
+RoomPill 1.0 RoomPill.qml
 RoundAction 1.0 RoundAction.qml
+RowGroup 1.0 RowGroup.qml
 SectionTitle 1.0 SectionTitle.qml

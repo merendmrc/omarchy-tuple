@@ -3,12 +3,10 @@ import qs.Commons
 
 Label {
   width: parent ? parent.width : 0
-  font.pixelSize: Style.font.caption
-  font.bold: true
-  font.letterSpacing: 0.8
-  font.capitalization: Font.AllUppercase
-  opacity: 0.5
-  leftPadding: Style.space(4)
-  topPadding: Style.space(10)
-  bottomPadding: Style.space(4)
+  font.pixelSize: Look.small
+  font.weight: Font.DemiBold
+  opacity: 0.6
+  leftPadding: Style.space(6)
+  topPadding: Style.space(16)
+  bottomPadding: Style.space(6)
 }

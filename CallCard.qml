@@ -1,13 +1,12 @@
 import QtQuick
 import Quickshell
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 import "Tuple.js" as Tuple
 import "components"
 
-// The card under the bar button: call status and actions, then missed calls,
-// people and rooms.
+// The card under the bar button: the call and its buttons, or the people to
+// call when there is none, then missed calls and rooms.
 PopupCard {
   id: popup
 
@@ -16,12 +15,43 @@ PopupCard {
   required property var client
   required property var strings
 
+  readonly property string phase: client.phase
+  readonly property bool idle: phase === "idle"
+  readonly property bool ringingOut: phase === "outgoing" || phase === "connecting"
+  readonly property bool inCall: phase === "call" || ringingOut || phase === "incoming"
+  // People are what the card is opened for, so a handful get a tile each. A
+  // longer list, or one below a call, is rows.
+  readonly property bool tiles: idle && client.onlineContacts.length <= 6
+
+  // Calls carry no photo of their own for some people; their contact does.
+  function avatarOf(person) {
+    const contact = client.contactFor(person)
+    return Tuple.avatarUrl(person) || (contact ? contact.avatar : "")
+  }
+  function statusOf(contact) {
+    return contact.status === "busy" ? strings.t("st.busy") : contact.idle ? strings.t("st.away") : strings.t("st.online")
+  }
+  function canCall(contact) { return contact.status === "online" && idle }
+  function canJoin(contact) { return contact.status === "busy" && phase !== "incoming" }
+  function reach(contact) {
+    if (canCall(contact)) client.callPerson(contact.email)
+    else if (canJoin(contact)) client.joinPerson(contact.email)
+  }
+
   anchorItem: widget
   bar: widget.bar
   owner: widget
   open: widget.popupOpen
-  contentWidth: popup.fittedContentWidth(Style.space(340))
-  contentHeight: popup.fittedContentHeight(column.implicitHeight)
+
+  // Floats clear of the bar even when windows have no gaps. The shadow's room
+  // is part of the popup, so it comes off the margin.
+  readonly property int float: Math.max(Style.gapsOut, Style.space(8))
+  margin: popup.float - frame.room
+  padding: Look.padding
+  contentWidth: popup.fittedContentWidth(Style.space(352) + frame.room * 2)
+  contentHeight: popup.fittedContentHeight(column.implicitHeight, popup.availableCardHeight - frame.room * 2) + frame.room * 2
+
+  CardFrame { id: frame; room: Style.space(24) }
 
   // Scrolls when a long contact list doesn't fit the screen.
   Flickable {
@@ -37,325 +67,374 @@ PopupCard {
       width: parent.width
       spacing: 0
 
+      // ---- Title and the online switch ----------------------------------------
       Item {
         width: parent.width
-        height: Style.space(28)
-        Label {
-          anchors.left: parent.left; anchors.leftMargin: Style.space(4)
+        height: Style.space(44)
+        Column {
+          anchors.left: parent.left; anchors.leftMargin: Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
-          text: popup.strings.t("title")
-          font.pixelSize: Style.font.heading
-          font.bold: true
+          Label {
+            text: popup.strings.t("title")
+            font.pixelSize: Look.heading
+            font.weight: Font.DemiBold
+          }
+          Label {
+            readonly property bool fine: popup.client.wantOffline || popup.client.connected
+            text: popup.client.wantOffline ? popup.strings.t("conn.youOff")
+                : popup.client.connected ? popup.strings.t("conn.ok") : popup.client.reachable ? popup.strings.t("conn.reconnecting") : popup.strings.t("conn.off")
+            font.pixelSize: Look.small
+            color: fine ? Look.fg : popup.client.reachable ? Signals.amber : Signals.red
+            opacity: fine ? 0.6 : 1
+          }
         }
-        Row {
-          anchors.right: parent.right
+        OnlineSwitch {
+          anchors.right: parent.right; anchors.rightMargin: Style.space(6)
           anchors.verticalCenter: parent.verticalCenter
-          spacing: Style.space(10)
-          Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            height: Style.space(20)
-            width: connRow.implicitWidth + Style.space(16)
-            radius: height / 2
-            color: Qt.alpha(connDot.color, 0.12)
-            Row {
-              id: connRow
-              anchors.centerIn: parent
-              spacing: Style.space(6)
-              Rectangle {
-                id: connDot
-                anchors.verticalCenter: parent.verticalCenter
-                width: Style.space(7); height: width; radius: width / 2
-                color: popup.client.wantOffline ? Qt.alpha(Signals.fg, 0.35)
-                    : popup.client.connected ? Signals.green : popup.client.reachable ? Signals.amber : Signals.red
-              }
-              Label {
-                anchors.verticalCenter: parent.verticalCenter
-                text: popup.client.wantOffline ? popup.strings.t("conn.youOff")
-                    : popup.client.connected ? popup.strings.t("conn.ok") : popup.client.reachable ? popup.strings.t("conn.reconnecting") : popup.strings.t("conn.off")
-                font.pixelSize: Style.font.caption
-                opacity: 0.8
-              }
-            }
-          }
-          OnlineSwitch {
-            anchors.verticalCenter: parent.verticalCenter
-            checked: !popup.client.wantOffline
-            interactive: popup.client.prefsLoaded && (popup.client.wantOffline || popup.client.canToggleOnline)
-            onToggled: popup.client.wantOffline ? popup.widget.goOnline() : popup.widget.goOffline()
-          }
+          checked: !popup.client.wantOffline
+          interactive: popup.client.prefsLoaded && (popup.client.wantOffline || popup.client.canToggleOnline)
+          onToggled: popup.client.wantOffline ? popup.widget.goOnline() : popup.widget.goOffline()
         }
       }
-
       Item { width: 1; height: Style.space(10) }
 
-      Rectangle {
+      // ---- The call -------------------------------------------------------------
+      Item {
+        id: hero
+        readonly property var peer: popup.client.peer
         width: parent.width
-        height: card.implicitHeight + Style.space(28)
-        radius: Math.max(Style.cornerRadius, Style.space(10))
-        color: popup.client.phase === "idle" || popup.client.phase === "offline" ? Qt.alpha(Signals.fg, 0.05) : Qt.alpha(popup.widget.phaseColor, 0.13)
-        border.width: popup.widget.ringing ? 1 : 0
-        border.color: Qt.alpha(popup.widget.phaseColor, 0.5)
-        Behavior on color { ColorAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+        height: heroColumn.implicitHeight + Style.space(24) + Style.space(18)
+        visible: popup.inCall
 
+        Poster {
+          anchors.fill: parent
+          name: hero.peer ? Tuple.personName(hero.peer) : ""
+          source: popup.avatarOf(hero.peer)
+        }
         Column {
-          id: card
-          anchors.left: parent.left; anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          anchors.margins: Style.space(14)
+          id: heroColumn
+          anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+          anchors.leftMargin: Style.space(14); anchors.rightMargin: Style.space(14)
+          anchors.topMargin: Style.space(24)
           spacing: Style.space(14)
 
-          Row {
-            width: parent.width
-            spacing: Style.space(12)
-
-            // A person's face when there is someone, the phase icon otherwise.
-            Item {
-              id: heroLead
-              width: Style.space(48); height: width
-              anchors.verticalCenter: parent.verticalCenter
-              Rectangle {
-                id: pulse
-                anchors.centerIn: parent
-                width: parent.width; height: width; radius: width / 2
-                color: "transparent"
-                border.width: 2
-                border.color: popup.widget.phaseColor
-                visible: popup.widget.ringing
-                opacity: 0
-                SequentialAnimation on scale {
-                  running: popup.widget.ringing && popup.widget.popupOpen
-                  loops: Animation.Infinite
-                  NumberAnimation { from: 1; to: 1.35; duration: Style.duration(1100); easing.type: Easing.OutCubic }
-                }
-                SequentialAnimation on opacity {
-                  running: popup.widget.ringing && popup.widget.popupOpen
-                  loops: Animation.Infinite
-                  NumberAnimation { from: 0.8; to: 0; duration: Style.duration(1100); easing.type: Easing.OutCubic }
-                }
+          Item {
+            width: Style.space(88); height: width
+            anchors.horizontalCenter: parent.horizontalCenter
+            Rectangle {
+              anchors.centerIn: parent
+              width: parent.width; height: width; radius: width / 2
+              color: "transparent"
+              border.width: 2
+              border.color: "white"
+              visible: popup.widget.ringing
+              opacity: 0
+              SequentialAnimation on scale {
+                running: popup.widget.ringing && popup.widget.popupOpen
+                loops: Animation.Infinite
+                NumberAnimation { from: 1; to: 1.25; duration: Style.duration(1300); easing.type: Easing.OutCubic }
               }
-              Avatar {
-                anchors.fill: parent
-                size: parent.width
-                visible: popup.client.peer !== null && popup.client.phase !== "idle" && popup.client.phase !== "offline"
-                name: popup.client.peer ? Tuple.personName(popup.client.peer) : ""
-                source: popup.client.peer ? (Tuple.avatarUrl(popup.client.peer) || (popup.client.contactFor(popup.client.peer) ? popup.client.contactFor(popup.client.peer).avatar : "")) : ""
-              }
-              Rectangle {
-                anchors.fill: parent
-                radius: width / 2
-                visible: !(popup.client.peer !== null && popup.client.phase !== "idle" && popup.client.phase !== "offline")
-                color: Qt.alpha(popup.widget.phaseColor, 0.16)
-                Text {
-                  anchors.centerIn: parent
-                  textFormat: Text.PlainText
-                  text: popup.widget.glyph
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.display
-                  color: popup.widget.phaseColor
-                }
+              SequentialAnimation on opacity {
+                running: popup.widget.ringing && popup.widget.popupOpen
+                loops: Animation.Infinite
+                NumberAnimation { from: 0.6; to: 0; duration: Style.duration(1300); easing.type: Easing.OutCubic }
               }
             }
+            Avatar {
+              visible: hero.peer !== null
+              size: parent.width
+              name: hero.peer ? Tuple.personName(hero.peer) : ""
+              source: popup.avatarOf(hero.peer)
+            }
+            Rectangle {
+              anchors.fill: parent
+              radius: width / 2
+              visible: hero.peer === null
+              color: "#33ffffff"
+              Glyph { anchors.centerIn: parent; text: popup.widget.glyph; color: "white"; font.pixelSize: Style.fontPx(3) }
+            }
+          }
 
-            Column {
-              anchors.verticalCenter: parent.verticalCenter
-              width: parent.width - heroLead.width - parent.spacing
-              spacing: Style.space(3)
-              Label {
-                width: parent.width
-                text: popup.client.phase === "incoming" ? popup.strings.t("card.incomingSub")
-                    : popup.client.phase === "outgoing" ? popup.strings.t("card.outgoingSub")
-                    : popup.client.phase === "connecting" ? popup.strings.t("card.connectingSub")
-                    : popup.client.phase === "call" ? popup.strings.t("card.callSub").arg(popup.client.callStartMs > 0 ? Tuple.duration(popup.client.nowMs - popup.client.callStartMs) : "")
-                    : popup.client.phase === "offline" ? (popup.client.wantOffline ? popup.strings.t("conn.youOff") : popup.strings.t("conn.off"))
-                    : popup.strings.t("card.idleTag")
-                font.pixelSize: Style.font.caption
-                font.bold: true
-                font.letterSpacing: 0.8
-                font.capitalization: Font.AllUppercase
-                color: popup.widget.phaseColor
-              }
-              Label {
-                width: parent.width
-                font.pixelSize: Style.font.title
-                font.bold: true
-                text: popup.client.phase === "incoming" ? popup.strings.t("card.incoming").arg(popup.client.peerName)
-                    : popup.client.phase === "outgoing" ? popup.strings.t("card.outgoing").arg(popup.client.peerName || popup.strings.t("someone"))
-                    : popup.client.phase === "connecting" ? (popup.client.peerName ? popup.strings.t("card.connecting").arg(popup.client.peerName) : popup.strings.t("card.connectingAlone"))
-                    : popup.client.phase === "call" ? (popup.client.peerName ? popup.client.peerName : popup.strings.t("card.callAlone"))
-                    : popup.client.phase === "offline" ? (popup.client.wantOffline ? popup.strings.t("card.youOff") : popup.strings.t("status.offline"))
-                    : popup.strings.t("card.idle")
-              }
-              Label {
-                width: parent.width
-                visible: popup.client.phase === "idle" || popup.client.phase === "offline"
-                opacity: 0.6
-                font.pixelSize: Style.font.bodySmall
-                text: popup.client.phase === "offline" ? (popup.client.wantOffline ? popup.strings.t("card.youOffSub") : popup.strings.t("card.offlineSub"))
-                    : popup.strings.tn("card.idleSub", popup.client.onlineCount).arg(popup.client.onlineCount)
-              }
+          Column {
+            width: parent.width
+            spacing: Style.space(2)
+            Label {
+              width: parent.width
+              horizontalAlignment: Text.AlignHCenter
+              color: "white"
+              font.pixelSize: Look.title
+              font.weight: Font.DemiBold
+              text: popup.client.peerName !== "" ? popup.client.peerName
+                  : popup.phase === "connecting" ? popup.strings.t("card.connectingAlone")
+                  : popup.phase === "call" ? popup.strings.t("card.callAlone")
+                  : popup.strings.t("someone")
+            }
+            Label {
+              width: parent.width
+              horizontalAlignment: Text.AlignHCenter
+              color: "white"
+              opacity: 0.8
+              font.features: { "tnum": 1 }
+              text: popup.phase === "incoming" ? popup.strings.t("card.incomingSub")
+                  : popup.phase === "outgoing" ? popup.strings.t("card.outgoingSub")
+                  : popup.phase === "connecting" ? popup.strings.t("card.connectingSub")
+                  : popup.strings.t("card.callSub").arg(popup.client.callStartMs > 0 ? Tuple.duration(popup.client.nowMs - popup.client.callStartMs) : "")
             }
           }
 
           Row {
             anchors.horizontalCenter: parent.horizontalCenter
-            spacing: Style.space(14)
-            visible: popup.client.phase !== "idle"
+            topPadding: Style.space(4)
+            spacing: popup.phase === "incoming" ? Style.space(36) : 0
             RoundAction {
-              visible: popup.client.phase === "incoming"
+              visible: popup.phase === "incoming"
+              size: Style.space(60)
               glyph: "\u{F03F5}"; label: popup.strings.t("decline")
-              tint: Signals.red; filled: true
+              fill: Signals.redFill
               onTriggered: popup.client.decline(popup.client.ringingCallId)
             }
             RoundAction {
-              visible: popup.client.phase === "incoming"
+              visible: popup.phase === "incoming"
+              size: Style.space(60)
               glyph: "\u{F03F2}"; label: popup.strings.t("accept")
-              tint: Signals.green; filled: true
+              fill: Signals.greenFill
               onTriggered: popup.client.accept(popup.client.ringingCallId)
             }
             RoundAction {
-              visible: popup.client.phase === "outgoing" || popup.client.phase === "connecting"
-              glyph: "\u{F03F5}"; label: popup.strings.t("cancel")
-              tint: Signals.red; filled: true
-              onTriggered: popup.client.hangUp()
-            }
-            RoundAction {
-              visible: popup.client.phase === "call"
+              visible: popup.phase === "call"
               glyph: popup.client.muted ? "\u{F036D}" : "\u{F036C}"
               label: popup.client.muted ? popup.strings.t("unmute") : popup.strings.t("mute")
-              tint: popup.client.muted ? Signals.red : Signals.fg
+              lit: popup.client.muted
               onTriggered: popup.client.run(["tuple", "call", popup.client.muted ? "unmute" : "mute"])
             }
             RoundAction {
-              visible: popup.client.phase === "call"
+              visible: popup.phase === "call"
               glyph: popup.client.sharing ? "\u{F0D90}" : "\u{F1483}"
               label: popup.client.sharing ? popup.strings.t("unshare") : popup.strings.t("share")
-              tint: popup.client.sharing ? Signals.green : Signals.fg
+              lit: popup.client.sharing
               onTriggered: popup.client.run(["tuple", popup.client.sharing ? "unshare" : "share"])
             }
             RoundAction {
-              visible: popup.client.phase === "call"
-              glyph: "\u{F03F5}"; label: popup.strings.t("leave")
-              tint: Signals.red; filled: true
+              visible: popup.phase === "call" || popup.ringingOut
+              glyph: "\u{F03F5}"; label: popup.ringingOut ? popup.strings.t("cancel") : popup.strings.t("leave")
+              fill: Signals.redFill
               onTriggered: popup.client.hangUp()
-            }
-            RoundAction {
-              visible: popup.client.phase === "offline"
-              glyph: "\u{F040A}"; label: popup.client.wantOffline ? popup.strings.t("goOnline") : popup.strings.t("startTuple")
-              tint: Signals.green
-              onTriggered: popup.client.wantOffline ? popup.widget.goOnline() : popup.client.follow()
             }
           }
         }
       }
 
-      // Someone else calling during a call.
-      Column {
+      // ---- Someone else calling during a call -----------------------------------
+      Item { width: 1; height: Look.gap; visible: waitingCall.visible }
+      Item {
         id: waitingCall
         readonly property var person: popup.client.waiting ? popup.client.waiting.person : null
         readonly property string personName: person ? Tuple.personName(person) : popup.strings.t("someone")
         width: parent.width
+        height: Style.space(66)
         visible: popup.client.waiting !== null
-        topPadding: Style.space(10)
-        spacing: Style.space(8)
-        Row {
-          anchors.horizontalCenter: parent.horizontalCenter
-          spacing: Style.space(10)
-          Avatar { name: waitingCall.personName; source: Tuple.avatarUrl(waitingCall.person) }
-          Label {
-            anchors.verticalCenter: parent.verticalCenter
-            text: popup.strings.t("card.incoming").arg(waitingCall.personName)
-            font.bold: true
-          }
+        Poster { anchors.fill: parent; name: waitingCall.personName; source: popup.avatarOf(waitingCall.person) }
+        Avatar {
+          id: waitingFace
+          anchors.left: parent.left; anchors.leftMargin: Style.space(12)
+          anchors.verticalCenter: parent.verticalCenter
+          size: Style.space(42)
+          name: waitingCall.personName
+          source: popup.avatarOf(waitingCall.person)
+        }
+        Column {
+          anchors.left: waitingFace.right; anchors.leftMargin: Style.space(12)
+          anchors.right: waitingButtons.left; anchors.rightMargin: Style.space(8)
+          anchors.verticalCenter: parent.verticalCenter
+          Label { width: parent.width; text: waitingCall.personName; color: "white"; font.weight: Font.DemiBold }
+          Label { width: parent.width; text: popup.strings.t("card.incomingSub"); color: "white"; opacity: 0.8; font.pixelSize: Look.small }
         }
         Row {
-          anchors.horizontalCenter: parent.horizontalCenter
-          spacing: Style.space(14)
+          id: waitingButtons
+          anchors.right: parent.right; anchors.rightMargin: Style.space(12)
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.space(12)
           RoundAction {
-            glyph: "\u{F03F5}"; label: popup.strings.t("decline")
-            tint: Signals.red; filled: true
+            size: Style.space(42)
+            glyph: "\u{F03F5}"; fill: Signals.redFill
             onTriggered: popup.client.decline(popup.client.waitingCallId)
           }
           RoundAction {
-            glyph: "\u{F03F2}"; label: popup.strings.t("accept")
-            tint: Signals.green; filled: true
+            size: Style.space(42)
+            glyph: "\u{F03F2}"; fill: Signals.greenFill
             onTriggered: popup.client.accept(popup.client.waitingCallId)
           }
         }
       }
 
+      // ---- Why there is nobody to call --------------------------------------------
       Column {
         width: parent.width
-        visible: (popup.client.phase === "call" || popup.client.phase === "outgoing" || popup.client.phase === "connecting") && popup.client.others.length > 1
+        visible: popup.phase === "offline"
+        topPadding: Style.space(12)
+        bottomPadding: Style.space(16)
+        spacing: Style.space(14)
+        Rectangle {
+          anchors.horizontalCenter: parent.horizontalCenter
+          width: Style.space(72); height: width; radius: width / 2
+          color: Look.raised
+          Glyph { anchors.centerIn: parent; text: popup.widget.glyph; font.pixelSize: Style.fontPx(2.5); opacity: 0.7 }
+        }
+        Column {
+          width: parent.width
+          spacing: Style.space(3)
+          Label {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            font.pixelSize: Look.heading
+            font.weight: Font.DemiBold
+            text: popup.client.wantOffline ? popup.strings.t("card.youOff") : popup.strings.t("status.offline")
+          }
+          Label {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: parent.width - Style.space(40)
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            opacity: 0.6
+            text: popup.client.wantOffline ? popup.strings.t("card.youOffSub") : popup.strings.t("card.offlineSub")
+          }
+        }
+        PillAction {
+          anchors.horizontalCenter: parent.horizontalCenter
+          label: popup.client.wantOffline ? popup.strings.t("goOnline") : popup.strings.t("startTuple")
+          onTriggered: popup.client.wantOffline ? popup.widget.goOnline() : popup.client.follow()
+        }
+      }
+
+      // ---- People -------------------------------------------------------------------
+      Column {
+        width: parent.width
+        visible: (popup.phase === "call" || popup.ringingOut) && popup.client.others.length > 1
         SectionTitle { text: popup.strings.t("section.participants") }
-        Repeater {
-          model: popup.client.others
-          ListRow {
-            required property var modelData
-            title: Tuple.personName(modelData)
-            subtitle: !Tuple.isConnected(modelData) ? popup.strings.t("p.ringing")
-                    : modelData.muted === true ? popup.strings.t("p.muted") : popup.strings.t("p.talking")
-            subtitleColor: !Tuple.isConnected(modelData) ? Signals.amber
-                         : modelData.muted === true ? Signals.red : Signals.green
-            lead: Avatar {
-              name: Tuple.personName(modelData)
-              source: Tuple.avatarUrl(modelData) || (popup.client.contactFor(modelData) ? popup.client.contactFor(modelData).avatar : "")
+        RowGroup {
+          Repeater {
+            model: popup.client.others
+            ListRow {
+              required property var modelData
+              title: Tuple.personName(modelData)
+              subtitle: !Tuple.isConnected(modelData) ? popup.strings.t("p.ringing")
+                      : modelData.muted === true ? popup.strings.t("p.muted") : popup.strings.t("p.talking")
+              subtitleColor: !Tuple.isConnected(modelData) ? Signals.amber
+                           : modelData.muted === true ? Signals.red : Look.fg
+              lead: Avatar { name: Tuple.personName(modelData); source: popup.avatarOf(modelData) }
             }
           }
         }
       }
 
+      Grid {
+        id: people
+        readonly property bool alone: popup.client.onlineContacts.length === 1
+        visible: popup.tiles && popup.client.onlineContacts.length > 0
+        columns: alone ? 1 : 2
+        spacing: Look.gap
+        Repeater {
+          model: popup.tiles ? popup.client.onlineContacts : []
+          PersonTile {
+            required property var modelData
+            width: people.alone ? column.width : Math.floor((column.width - people.spacing) / 2)
+            name: modelData.name
+            source: modelData.avatar
+            status: modelData.status
+            statusText: popup.statusOf(modelData)
+            away: modelData.idle && modelData.status === "online"
+            actionGlyph: popup.canCall(modelData) ? "\u{F03F2}" : popup.canJoin(modelData) ? "\u{F0849}" : ""
+            actionLabel: popup.canCall(modelData) ? popup.strings.t("call") : popup.strings.t("join")
+            actionFill: popup.canCall(modelData) ? Signals.greenFill : Signals.amber
+            onTriggered: popup.reach(modelData)
+          }
+        }
+      }
+      Label {
+        visible: popup.idle && popup.client.onlineContacts.length === 0
+        width: parent.width
+        text: popup.strings.t("nobody")
+        horizontalAlignment: Text.AlignHCenter
+        opacity: 0.6
+        topPadding: Style.space(24)
+        bottomPadding: Style.space(24)
+      }
+
       Column {
         width: parent.width
-        visible: popup.client.missed.length > 0 && popup.client.phase !== "offline"
+        visible: popup.client.missed.length > 0 && popup.phase !== "offline"
         SectionTitle { text: popup.strings.t("section.missed") }
-        Repeater {
-          model: popup.client.missed
-          ListRow {
-            required property var modelData
-            title: modelData.name
-            subtitle: "\u{F03FA}  " + modelData.when
-            subtitleColor: Signals.red
-            actionGlyph: modelData.email !== "" && popup.client.phase === "idle" ? "\u{F03F2}" : ""
-            actionLabel: popup.strings.t("callBack")
-            lead: Avatar { name: modelData.name; source: modelData.avatar }
-            onTriggered: popup.client.callPerson(modelData.email)
+        RowGroup {
+          Repeater {
+            model: popup.client.missed
+            ListRow {
+              required property var modelData
+              title: modelData.name
+              titleColor: Signals.red
+              subtitle: modelData.when
+              actionGlyph: modelData.email !== "" && popup.idle ? "\u{F03F2}" : ""
+              actionLabel: popup.strings.t("callBack")
+              lead: Avatar { name: modelData.name; source: modelData.avatar }
+              onTriggered: popup.client.callPerson(modelData.email)
+            }
           }
         }
       }
 
       Column {
         width: parent.width
-        visible: popup.client.reachable
+        visible: popup.client.reachable && !popup.tiles && popup.client.onlineContacts.length > 0
         SectionTitle { text: popup.strings.t("section.online").arg(popup.client.onlineContacts.length) }
-        Label {
-          visible: popup.client.onlineContacts.length === 0
-          text: popup.strings.t("nobody")
-          opacity: 0.45
-          leftPadding: Style.space(8)
-          bottomPadding: Style.space(6)
-        }
-        Repeater {
-          model: popup.client.onlineContacts
-          ListRow {
-            required property var modelData
-            readonly property bool canCall: modelData.status === "online" && popup.client.phase === "idle"
-            readonly property bool canJoin: modelData.status === "busy" && popup.client.phase !== "incoming"
-            title: modelData.name
-            subtitle: modelData.status === "busy" ? popup.strings.t("st.busy")
-                    : modelData.idle ? popup.strings.t("st.away") : popup.strings.t("st.online")
-            subtitleColor: modelData.status === "busy" ? Signals.amber : Signals.fg
-            actionGlyph: canCall ? "\u{F03F2}" : canJoin ? "\u{F0849}" : ""
-            actionLabel: canCall ? popup.strings.t("call") : popup.strings.t("join")
-            actionTint: canCall ? Signals.green : Signals.amber
-            lead: Avatar {
-              name: modelData.name
-              source: modelData.avatar
-              status: modelData.status
-              opacity: modelData.idle ? 0.6 : 1
+        RowGroup {
+          Repeater {
+            model: popup.tiles ? [] : popup.client.onlineContacts
+            ListRow {
+              required property var modelData
+              title: modelData.name
+              subtitle: popup.statusOf(modelData)
+              subtitleColor: modelData.status === "busy" ? Signals.amber : Look.fg
+              actionGlyph: popup.canCall(modelData) ? "\u{F03F2}" : popup.canJoin(modelData) ? "\u{F0849}" : ""
+              actionLabel: popup.canCall(modelData) ? popup.strings.t("call") : popup.strings.t("join")
+              actionFill: popup.canCall(modelData) ? Signals.greenFill : Signals.amber
+              lead: Avatar {
+                name: modelData.name
+                source: modelData.avatar
+                status: modelData.status
+                opacity: modelData.idle ? 0.6 : 1
+              }
+              onTriggered: popup.reach(modelData)
             }
-            onTriggered: {
-              if (canCall) popup.client.callPerson(modelData.email)
-              else if (canJoin) popup.client.joinPerson(modelData.email)
+          }
+        }
+      }
+
+      // ---- Rooms ----------------------------------------------------------------------
+      Column {
+        width: parent.width
+        visible: popup.client.reachable && popup.client.rooms.length > 0
+        SectionTitle { text: popup.strings.t("section.rooms") }
+        Grid {
+          id: roomGrid
+          readonly property bool alone: popup.client.rooms.length === 1
+          columns: alone ? 1 : 2
+          spacing: Look.gap
+          Repeater {
+            model: popup.client.rooms
+            RoomPill {
+              required property var modelData
+              width: roomGrid.alone ? column.width : Math.floor((column.width - roomGrid.spacing) / 2)
+              glyph: modelData.personal ? "\u{F0004}" : "\u{F0849}"
+              title: modelData.name
+              busy: modelData.people.length > 0
+              subtitle: busy
+                  ? modelData.people.slice(0, 3).join(", ") + (modelData.people.length > 3 ? " +" + (modelData.people.length - 3) : "")
+                  : popup.strings.t("room.empty")
+              actionLabel: modelData.personal ? popup.strings.t("room.joinCopy") : popup.strings.t("join")
+              onTriggered: {
+                if (modelData.personal) Quickshell.execDetached(["wl-copy", modelData.url])
+                popup.client.run(["tuple", "call", "join", "--switch", modelData.url])
+                popup.widget.close()
+              }
             }
           }
         }
@@ -365,51 +444,15 @@ PopupCard {
         width: parent.width
         visible: popup.client.reachable && popup.client.offlineContacts.length > 0
         SectionTitle { text: popup.strings.t("section.offline").arg(popup.client.offlineContacts.length) }
-        Repeater {
-          model: popup.client.offlineContacts
-          ListRow {
-            required property var modelData
-            height: Style.space(38)
-            title: modelData.name
-            fade: 0.55
-            lead: Avatar { name: modelData.name; source: modelData.avatar; status: "offline"; size: Style.space(26) }
-          }
-        }
-      }
-
-      Column {
-        width: parent.width
-        visible: popup.client.reachable && popup.client.rooms.length > 0
-        SectionTitle { text: popup.strings.t("section.rooms") }
-        Repeater {
-          model: popup.client.rooms
-          ListRow {
-            required property var modelData
-            title: modelData.name
-            subtitle: modelData.people.length > 0
-                ? modelData.people.slice(0, 3).join(", ") + (modelData.people.length > 3 ? " +" + (modelData.people.length - 3) : "")
-                : popup.strings.t("room.empty")
-            subtitleColor: modelData.people.length > 0 ? Signals.green : Signals.fg
-            actionGlyph: "\u{F0342}"
-            actionLabel: modelData.personal ? popup.strings.t("room.joinCopy") : popup.strings.t("join")
-            actionTint: Commons.Color.accent
-            lead: Rectangle {
-              width: Style.space(30); height: width
-              radius: Math.max(Style.cornerRadius, Style.space(8))
-              color: modelData.people.length > 0 ? Qt.alpha(Signals.green, 0.16) : Qt.alpha(Signals.fg, 0.08)
-              Text {
-                anchors.centerIn: parent
-                textFormat: Text.PlainText
-                text: modelData.personal ? "\u{F0004}" : "\u{F0849}"
-                font.family: Style.font.family
-                font.pixelSize: Style.font.icon
-                color: modelData.people.length > 0 ? Signals.green : Qt.alpha(Signals.fg, 0.7)
-              }
-            }
-            onTriggered: {
-              if (modelData.personal) Quickshell.execDetached(["wl-copy", modelData.url])
-              popup.client.run(["tuple", "call", "join", "--switch", modelData.url])
-              popup.widget.close()
+        RowGroup {
+          Repeater {
+            model: popup.client.offlineContacts
+            ListRow {
+              required property var modelData
+              height: Style.space(44)
+              title: modelData.name
+              fade: 0.55
+              lead: Avatar { name: modelData.name; source: modelData.avatar; anchors.centerIn: parent; size: Style.space(28) }
             }
           }
         }
