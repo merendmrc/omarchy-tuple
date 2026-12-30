@@ -86,4 +86,38 @@ TestCase {
     compare(Tuple.duration(3661000), "1:01:01")
     compare(Tuple.duration(-5), "0:00")
   }
+
+  function test_versions() {
+    verify(Tuple.isNewer("v2026_12_29.0", "v2026_12_21.0"))
+    verify(Tuple.isNewer("v2027_01_02.0", "v2026_12_29.3"))
+    verify(Tuple.isNewer("v2026_12_21.10", "v2026_12_21.9"))
+    verify(!Tuple.isNewer("v2026_12_21.0", "v2026_12_21.0"))
+    verify(!Tuple.isNewer("v2026_12_20.9", "v2026_12_21.0"))
+    for (const bad of ["", null, "2026", "v2026_12_29.0; rm -rf", "<b>v2026_12_29.0</b>"])
+      verify(!Tuple.isNewer(bad, "v2026_12_21.0"))
+    compare(Tuple.releaseVersion('{"version":"v2026_12_29.0","url":"x"}'), "v2026_12_29.0")
+    for (const bad of ["", "<html>", "null", '{"version":"latest"}', '{"version":7}'])
+      compare(Tuple.releaseVersion(bad), "")
+    compare(Tuple.versionDate("v2026_12_29.0").getDate(), 29)
+    compare(Tuple.versionDate("nope"), null)
+  }
+
+  function test_signIn() {
+    const page = "https://production.tuple.app/start?code_challenge=3a_B-9&os=linux"
+    compare(Tuple.loginUrl("Tuple Login Instructions:\n\n    " + page + "\n\nAfter logging in"), page)
+    compare(Tuple.loginUrl("https://production.tuple.app.evil.test/start?a=b"), "")
+    compare(Tuple.loginUrl("already logged in"), "")
+    compare(Tuple.authCode("  Ab12_c-9.x \n"), "Ab12_c-9.x")
+    for (const bad of ["", "--help", "short", "two words", "https://example.com/abc", "a".repeat(601), "abc;$(id)"])
+      compare(Tuple.authCode(bad), "")
+    verify(Tuple.isInviteUrl("https://production.tuple.app/onboarding/team_invitations/a1B2-c3"))
+    verify(!Tuple.isInviteUrl("https://example.com/onboarding/team_invitations/a1"))
+    verify(!Tuple.isInviteUrl("https://production.tuple.app/onboarding/x?next=//evil.test"))
+  }
+
+  function test_settingValues() {
+    const v = Tuple.settingValues("overlay | 1 | Show \"overlay\" (0|1)\ncapture | auto | How (auto|x11|portal)\nwebcam |  | Last picked\nerror: x\n")
+    compare(v, { overlay: "1", capture: "auto", webcam: "" })
+    compare(Tuple.settingValues(null), {})
+  }
 }

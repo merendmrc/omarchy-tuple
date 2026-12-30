@@ -1,0 +1,95 @@
+#!/bin/bash
+
+# Installs the Tuple app, or updates it, from Tuple's own release server.
+# Run by the card's Install and Update buttons in a terminal, so that what it
+# downloads and where it goes is on screen, and nothing happens without a yes.
+#
+#   install-tuple [--yes]
+
+set -euo pipefail
+
+API="https://production.tuple.app/latest_version/linux"
+RELEASES="https://tuple-client-releases.s3.amazonaws.com/linux"
+MAX_BYTES=$((300 * 1024 * 1024))
+
+die() { echo "$*" >&2; exit 1; }
+fetch() { curl -fsS --proto '=https' --max-redirs 0 "$@"; }
+
+confirm() {
+  [[ ${assume_yes:-} ]] && return 0
+  if command -v gum >/dev/null; then gum confirm "$1"
+  else read -rp "$1 [y/N] " answer && [[ $answer == [yY]* ]]; fi
+}
+
+# Whether the daemon is there, without starting it as any tuple command would.
+running() { [[ -n $(ss -xlH src "${XDG_RUNTIME_DIR:-/run/user/$UID}/tuple-0" 2>/dev/null) ]]; }
+
+in_call() { running && [[ $(timeout 5 tuple state --format json 2>/dev/null | jq -r '.in_call' 2>/dev/null) == "true" ]]; }
+
+[[ ${1:-} == "--yes" ]] && assume_yes=1
+
+case $(uname -m) in
+  x86_64) arch=x86_64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) die "Tuple has no Linux build for $(uname -m)." ;;
+esac
+
+target=$(command -v tuple || true)
+if [[ -n $target ]]; then
+  target=$(realpath "$target")
+  if [[ ! -w $target || ! -w $(dirname "$target") ]]; then
+    die "$target isn't yours to change. Update it the way it was installed."
+  fi
+else
+  target="$HOME/.local/bin/tuple"
+fi
+
+echo "Asking Tuple for the latest version…"
+release=$(fetch --max-time 15 --max-filesize 20000 -H 'Accept: application/tuple.app; version=1' "$API?arch=$arch") ||
+  die "Couldn't reach Tuple's release server."
+version=$(jq -r '.version // empty' <<<"$release")
+sha256=$(jq -r '.sha256 // empty' <<<"$release")
+[[ $version =~ ^v[0-9]{4}_[0-9]{2}_[0-9]{2}\.[0-9]{1,4}$ && $sha256 =~ ^[0-9a-f]{64}$ ]] ||
+  die "Tuple's release server gave an answer this script doesn't understand."
+# Built here rather than taken from the answer, so it can't point elsewhere.
+url="$RELEASES/$version/$arch/tuple"
+
+if [[ -x $target && $(sha256sum "$target" | cut -d' ' -f1) == "$sha256" ]]; then
+  echo "Tuple $version is already installed."
+  exit 0
+fi
+in_call && die "You are in a call. Update when it is over."
+
+echo
+echo "  Version   $version"
+echo "  From      $url"
+echo "  To        $target"
+echo
+confirm "Download and install it?" || exit 130
+
+mkdir -p "$(dirname "$target")"
+# Next to the target, so that moving it into place can't leave half a file.
+download=$(mktemp "$(dirname "$target")/.tuple.XXXXXX")
+trap 'rm -f "$download"' EXIT
+curl -f --proto '=https' --max-redirs 0 --max-filesize "$MAX_BYTES" --progress-bar "$url" -o "$download" ||
+  die "The download failed. Nothing was changed."
+[[ $(sha256sum "$download" | cut -d' ' -f1) == "$sha256" ]] ||
+  die "The download doesn't match Tuple's checksum. Nothing was changed."
+[[ $(head -c 4 "$download" | od -An -tx1 | tr -d ' ') == "7f454c46" ]] ||
+  die "The download isn't a program. Nothing was changed."
+echo "Checksum matches."
+
+# A call may have started during the download.
+in_call && die "You are in a call. Update when it is over."
+
+chmod 755 "$download"
+was_running=
+if running; then
+  was_running=1
+  tuple stop >/dev/null 2>&1 || true
+fi
+mv -f "$download" "$target"
+# The old version keeps running until it is restarted.
+[[ $was_running ]] && setsid -f "$target" start >/dev/null 2>&1 </dev/null
+
+echo "Tuple $version is installed."

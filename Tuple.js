@@ -120,3 +120,60 @@ function duration(ms) {
   const pad = n => (n < 10 ? "0" : "") + n
   return (h > 0 ? h + ":" + pad(m) : m) + ":" + pad(sec)
 }
+
+// ---- Versions -----------------------------------------------------------------
+// Tuple's versions are the day they came out and a counter: v2026_12_21.0.
+function versionParts(v) {
+  const m = /^v(\d{4})_(\d{2})_(\d{2})\.(\d{1,4})$/.exec(String(v || ""))
+  return m ? m.slice(1).map(Number) : null
+}
+
+function isNewer(candidate, current) {
+  const a = versionParts(candidate), b = versionParts(current)
+  if (!a || !b) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i]
+  return false
+}
+
+function versionDate(v) {
+  const p = versionParts(v)
+  return p ? new Date(p[0], p[1] - 1, p[2]) : null
+}
+
+// The version in the release server's answer, or "".
+function releaseVersion(text) {
+  try {
+    const v = JSON.parse(String(text).slice(0, 20000)).version
+    return versionParts(v) ? String(v) : ""
+  } catch (e) { return "" }
+}
+
+// ---- Signing in ----------------------------------------------------------------
+// The sign-in page in what `tuple login` prints.
+function loginUrl(text) {
+  const m = /https:\/\/production\.tuple\.app\/start\?[A-Za-z0-9._~%&=+-]+/.exec(String(text || "").slice(0, 4000))
+  return m ? m[0] : ""
+}
+
+// What someone copied, when it can be an authorization code. No spaces, not an
+// address, and no leading dash, so it never reads as a flag.
+function authCode(text) {
+  const s = String(text || "").trim()
+  return /^[A-Za-z0-9_][A-Za-z0-9._~+\/=-]{5,599}$/.test(s) && !/^https?:/i.test(s) ? s : ""
+}
+
+function isInviteUrl(s) {
+  s = String(s || "")
+  return s.length <= 300 && /^https:\/\/production\.tuple\.app\/onboarding\/[A-Za-z0-9_\/-]+$/.test(s)
+}
+
+// ---- Settings -------------------------------------------------------------------
+// `tuple settings` prints a "name | value | description" line for each.
+function settingValues(text) {
+  const values = {}
+  for (const line of String(text || "").slice(0, 20000).split("\n")) {
+    const cells = line.split("|").map(c => c.trim())
+    if (cells.length >= 3 && /^[a-z][a-z-]{1,39}$/.test(cells[0])) values[cells[0]] = cells[1]
+  }
+  return values
+}

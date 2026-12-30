@@ -7,9 +7,12 @@ Rectangle {
   id: root
   property string label: ""
   property color fill: Commons.Color.accent
+  property bool usable: true
+  property real textSize: Look.text
   signal triggered()
-  implicitWidth: caption.implicitWidth + Style.space(44)
+  implicitWidth: caption.implicitWidth + height
   height: Style.space(42)
+  opacity: usable ? 1 : 0.5
   radius: height / 2
   color: mouse.containsMouse ? Qt.lighter(fill, 1.12) : fill
   scale: mouse.pressed ? 0.97 : 1
@@ -20,12 +23,14 @@ Rectangle {
     id: caption
     anchors.centerIn: parent
     text: root.label
+    font.pixelSize: root.textSize
     font.weight: Font.DemiBold
     color: Look.onColor(root.fill)
   }
   MouseArea {
     id: mouse
     anchors.fill: parent
+    enabled: root.usable
     hoverEnabled: true
     cursorShape: Qt.PointingHandCursor
     onClicked: root.triggered()

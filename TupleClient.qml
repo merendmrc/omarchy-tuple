@@ -24,6 +24,27 @@ Item {
   readonly property bool connected: reachable && summary.connection
       && summary.connection.websocket_state === "connected"
 
+  // Why there is no data, when there isn't: "missing" when Tuple isn't
+  // installed, "youOff" when it was switched off here, "signedOut", or "down".
+  // Empty until it is known, so the card doesn't flash the wrong reason.
+  property bool installed: true
+  property bool signedOut: false
+  readonly property string trouble: reachable ? ""
+      : !installed ? "missing" : wantOffline ? "youOff" : signedOut ? "signedOut"
+      : refollow.running || settle.running || whoami.running || !prefsLoaded ? "" : "down"
+
+  // ---- Profile ---------------------------------------------------------------
+  readonly property var me: {
+    const u = raw && raw.current_user && typeof raw.current_user === "object" ? raw.current_user : null
+    if (!u) return null
+    const link = x => Tuple.isInviteUrl(x) ? String(x) : ""
+    return { name: Tuple.personName(u), email: Tuple.isEmail(u.email) ? String(u.email) : "", avatar: Tuple.avatarUrl(u),
+             team: u.team && typeof u.team === "object" ? Tuple.clip(u.team.name, 40) : "",
+             guestInvite: link(u.guest_invite_url), teamInvite: link(u.team_invite_url) }
+  }
+  readonly property string version: String(raw && raw.app_version || summary && summary.app_version || "")
+  readonly property string announcedVersion: String(summary && summary.available_update_version || "")
+
   readonly property int myId: summary && summary.user ? Number(summary.user.id) : -1
   readonly property string myEmail: summary && summary.user ? String(summary.user.email || "") : ""
 
@@ -97,13 +118,14 @@ Item {
   // this widget first saw it connected.
   property real callStartMs: 0
   property real nowMs: Date.now()
-  onPhaseChanged: {
-    if (phase === "call") {
-      const t = call && call.started_at ? Date.parse(call.started_at) : NaN
-      callStartMs = isFinite(t) ? t : Date.now()
-    } else {
-      callStartMs = 0
-    }
+  onPhaseChanged: noteStart()
+  // The phase can change a moment before the call's details are in.
+  onCallChanged: noteStart()
+  function noteStart() {
+    const t = call && call.started_at ? Date.parse(call.started_at) : NaN
+    if (phase !== "call") callStartMs = 0
+    else if (isFinite(t)) callStartMs = t
+    else if (callStartMs === 0) callStartMs = Date.now()
     nowMs = Date.now()
   }
   Timer {
@@ -165,6 +187,7 @@ Item {
   // Tuple has no decline command: leaving a call that is ringing declines it.
   function decline(callId) { run(["tuple", "call", "leave"].concat(callId ? ["--call", callId] : [])) }
   function hangUp() { run(["tuple", "call", "leave"]) }
+  function signOut() { run(["tuple", "logout"]) }
 
   // ---- Streams --------------------------------------------------------------
   // The raw stream sends one full "state" snapshot, then typed updates:
@@ -177,12 +200,20 @@ Item {
     if (!o || typeof o !== "object") return
     const t = o.type, d = o.data
     if (t === "state" && d && typeof d === "object") {
+      if (d.sign_in === "signed_out") {
+        forget()
+        return
+      }
       raw = d
       liveCall = d.current_call || null
       return
     }
     if (!raw) return
     const next = Object.assign({}, raw)
+    if (t === "sign_in" && d === "signed_out") {
+      forget()
+      return
+    }
     if (t === "contacts" && d && typeof d === "object") {
       next.contacts = Tuple.mergeContacts(next.contacts, d)
     } else if (t === "rooms" && d && typeof d === "object") {
@@ -215,10 +246,9 @@ Item {
   // back online.
   property bool wantOffline: false
   property bool prefsLoaded: false
-  readonly property string offlineFlag: {
-    const base = Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")
-    return base + "/omarchy-tuple/offline"
-  }
+  readonly property string stateDirectory:
+      (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/omarchy-tuple"
+  readonly property string offlineFlag: stateDirectory + "/offline"
   readonly property bool canToggleOnline: phase === "idle" || phase === "offline"
 
   // Every monitor's bar has its own copy of the widget, each following the
@@ -226,7 +256,29 @@ Item {
   // following would bring you back online; the commands run once.
   function pause() {
     wantOffline = true
+    unfollow()
+  }
+  // Follows afresh: a stream opened while signed out stays silent afterwards.
+  function resume() {
+    unfollow()
+    wantOffline = false
+    signedOut = false
+    refollow.restart()
+  }
+  Timer {
+    id: refollow
+    interval: 300 // for the old streams to end
+    onTriggered: if (!root.wantOffline) root.follow()
+  }
+  // After signing out: the daemon runs, but has nothing to tell.
+  function forget() {
+    unfollow()
+    signedOut = true
+  }
+  function unfollow() {
+    refollow.stop()
     restart.stop()
+    settle.stop()
     probe.running = false
     summaryProc.running = false
     rawProc.running = false
@@ -234,12 +286,10 @@ Item {
     raw = null
     liveCall = null
   }
-  function resume() {
-    wantOffline = false
-    follow()
-  }
   // Starts the daemon too when it isn't running.
   function follow() {
+    if (!installed) return
+    settle.restart()
     summaryProc.running = true
     rawProc.running = true
   }
@@ -252,13 +302,63 @@ Item {
   Process {
     id: prefsProc
     running: true
-    command: ["test", "-e", root.offlineFlag]
+    command: ["sh", "-c", 'mkdir -p "$(dirname "$1")"; command -v tuple >/dev/null || exit 2; [ -e "$1" ]', "sh", root.offlineFlag]
     onExited: code => {
+      root.installed = code !== 2
       root.wantOffline = code === 0
       root.prefsLoaded = true
       if (!root.wantOffline) root.follow()
     }
   }
+
+  // Looks for Tuple while it is being installed in a terminal, and whenever
+  // the card is open.
+  property bool installing: false
+  Timer {
+    interval: 2000; repeat: true
+    running: !root.installed && (root.installing || root.cardOpen)
+    onTriggered: found.running = true
+  }
+  Timer {
+    interval: 15 * 60000
+    running: root.installing
+    onTriggered: root.installing = false
+  }
+  Process {
+    id: found
+    command: ["sh", "-c", "command -v tuple >/dev/null"]
+    onExited: code => {
+      if (code !== 0 || root.installed) return
+      root.installed = true
+      root.installing = false
+      if (!root.wantOffline) root.follow()
+    }
+  }
+
+  // Signed out, the daemon answers nothing at all. So when it stays silent,
+  // ask who is signed in; that also notices signing in elsewhere.
+  Timer {
+    id: settle
+    interval: 2500
+    onTriggered: if (!root.reachable && !root.wantOffline) whoami.running = true
+  }
+  Timer {
+    interval: 5000; repeat: true
+    running: root.signedOut && root.cardOpen && !root.reachable && !root.wantOffline
+    onTriggered: whoami.running = true
+  }
+  Process {
+    id: whoami
+    command: ["sh", "-c", 'timeout 5 tuple whoami 2>&1 | head -c 400']
+    stdout: StdioCollector { id: identity }
+    onExited: {
+      if (root.wantOffline || root.reachable) return
+      const out = /not signed in/i.test(identity.text)
+      if (root.signedOut && !out && Tuple.isEmail(identity.text.trim())) root.resume()
+      else root.signedOut = out
+    }
+  }
+  onReachableChanged: if (reachable) signedOut = false
 
   Process {
     id: summaryProc

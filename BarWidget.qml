@@ -21,12 +21,45 @@ BarWidget {
     strings: tr
     cardOpen: root.popupOpen
     onPhaseChanged: {
-      const front = phase === "incoming" && root.isFrontWidget()
+      const front = phase === "incoming" && !prefs.quiet && root.isFrontWidget()
       if (front) root.popupOpen = true
-      ringer.active = front
+      ringer.active = front && prefs.ring
     }
     // No ringtone over the call you are in: the card alone says it.
-    onWaitingCallIdChanged: if (waitingCallId !== "" && root.isFrontWidget()) root.popupOpen = true
+    onWaitingCallIdChanged: if (waitingCallId !== "" && !prefs.quiet && root.isFrontWidget()) root.popupOpen = true
+  }
+
+  onPopupOpenChanged: if (popupOpen) updates.checkIfDue()
+
+  readonly property alias prefs: prefs
+  readonly property alias signIn: signIn
+  readonly property alias updates: updates
+  readonly property alias tupleSettings: tupleSettings
+  Prefs { id: prefs; directory: tuple.stateDirectory }
+  TupleSettings { id: tupleSettings }
+  Updates {
+    id: updates
+    current: tuple.version
+    announced: tuple.announcedVersion
+    allowed: prefs.checkUpdates
+    onCurrentChanged: if (root.popupOpen) checkIfDue()
+  }
+  SignIn { id: signIn; onSignedIn: root.broadcast("resumeClient") }
+
+  // Installs Tuple, or updates it, in a terminal where it can be followed.
+  function install() {
+    const script = decodeURIComponent(String(Qt.resolvedUrl("bin/install-tuple")).replace(/^file:\/\//, ""))
+    Quickshell.execDetached(["omarchy-launch-floating-terminal-with-presentation", "bash '" + script.replace(/'/g, "'\\''") + "'"])
+    broadcast("expectInstall")
+    close()
+  }
+  function expectInstall() { if (!tuple.installed) tuple.installing = true }
+
+  function forgetClient() { tuple.forget() }
+  function signOut() {
+    tuple.signOut()
+    signIn.restart()
+    broadcast("forgetClient")
   }
 
   // Only the copy that opens the card rings, so several monitors ring once.
@@ -84,7 +117,8 @@ BarWidget {
         : tuple.phase === "outgoing" ? tr.t("status.outgoing").arg(tuple.peerName)
         : tuple.phase === "connecting" ? tr.t("status.connecting")
         : tuple.phase === "call" ? tr.t("status.call").arg(tuple.peerName)
-        : tuple.phase === "offline" ? (tuple.wantOffline ? tr.t("status.youOff") : tr.t("status.offline"))
+        : tuple.phase === "offline" ? (tuple.trouble === "missing" ? tr.t("status.missing") : tuple.trouble === "signedOut" ? tr.t("status.signedOut")
+            : tuple.wantOffline ? tr.t("status.youOff") : tr.t("status.offline"))
         : tr.tn("tooltip.online", tuple.onlineCount).arg(tuple.onlineCount)
     onPressed: function(mouseButton) { root.popupOpen = !root.popupOpen }
 

@@ -1,11 +1,12 @@
 singleton Look 1.0 Look.qml
 singleton Signals 1.0 Signals.qml
+ActionRow 1.0 ActionRow.qml
 Avatar 1.0 Avatar.qml
 CardFrame 1.0 CardFrame.qml
 Glyph 1.0 Glyph.qml
+IconButton 1.0 IconButton.qml
 Label 1.0 Label.qml
 ListRow 1.0 ListRow.qml
-OnlineSwitch 1.0 OnlineSwitch.qml
 PersonTile 1.0 PersonTile.qml
 PillAction 1.0 PillAction.qml
 Poster 1.0 Poster.qml
@@ -14,3 +15,6 @@ RoomPill 1.0 RoomPill.qml
 RoundAction 1.0 RoundAction.qml
 RowGroup 1.0 RowGroup.qml
 SectionTitle 1.0 SectionTitle.qml
+Segmented 1.0 Segmented.qml
+SettingRow 1.0 SettingRow.qml
+Switch 1.0 Switch.qml

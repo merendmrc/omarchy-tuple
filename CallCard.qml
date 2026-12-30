@@ -1,12 +1,14 @@
 import QtQuick
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Tuple.js" as Tuple
 import "components"
 
 // The card under the bar button: the call and its buttons, or the people to
-// call when there is none, then missed calls and rooms.
+// call when there is none, then missed calls and rooms. The profile and the
+// settings are pages of it.
 PopupCard {
   id: popup
 
@@ -17,6 +19,12 @@ PopupCard {
 
   readonly property string phase: client.phase
   readonly property bool idle: phase === "idle"
+  // main | profile | settings. A call or signing out brings back the main page.
+  property string page: "main"
+  readonly property string shownPage: inCall || (page === "profile" && !hasProfile) ? "main" : page
+  readonly property bool hasProfile: client.me !== null
+  onInCallChanged: if (inCall) page = "main"
+  onHasProfileChanged: if (!hasProfile && page === "profile") page = "main"
   readonly property bool ringingOut: phase === "outgoing" || phase === "connecting"
   readonly property bool inCall: phase === "call" || ringingOut || phase === "incoming"
   // People are what the card is opened for, so a handful get a tile each. A
@@ -28,6 +36,12 @@ PopupCard {
     const contact = client.contactFor(person)
     return Tuple.avatarUrl(person) || (contact ? contact.avatar : "")
   }
+  // Tuple's versions are dates, which say more than their number does.
+  function versionDay(version) {
+    const day = Tuple.versionDate(version)
+    return day ? Qt.locale(Commons.I18n.formatLocale).toString(day, "d MMMM yyyy") : version
+  }
+  function versionName(version) { return strings.t("version").arg(versionDay(version)) }
   function statusOf(contact) {
     return contact.status === "busy" ? strings.t("st.busy") : contact.idle ? strings.t("st.away") : strings.t("st.online")
   }
@@ -42,6 +56,7 @@ PopupCard {
   bar: widget.bar
   owner: widget
   open: widget.popupOpen
+  onOpenChanged: if (open) page = "main"
 
   // Floats clear of the bar even when windows have no gaps. The shadow's room
   // is part of the popup, so it comes off the margin.
@@ -67,36 +82,91 @@ PopupCard {
       width: parent.width
       spacing: 0
 
-      // ---- Title and the online switch ----------------------------------------
+      // ---- Title, profile, settings and the online switch ------------------------
       Item {
         width: parent.width
         height: Style.space(44)
+        IconButton {
+          id: back
+          anchors.left: parent.left; anchors.leftMargin: Style.space(4)
+          anchors.verticalCenter: parent.verticalCenter
+          visible: popup.shownPage !== "main"
+          glyph: Commons.I18n.rightToLeft ? "\u{F0142}" : "\u{F0141}"
+          onTriggered: popup.page = "main"
+        }
+        Avatar {
+          id: self
+          anchors.left: parent.left; anchors.leftMargin: Style.space(4)
+          anchors.verticalCenter: parent.verticalCenter
+          visible: popup.shownPage === "main" && popup.client.me !== null
+          size: Style.space(36)
+          name: popup.client.me ? popup.client.me.name : ""
+          source: popup.client.me ? popup.client.me.avatar : ""
+          opacity: profileMouse.containsMouse && profileMouse.enabled ? 0.8 : 1
+          MouseArea {
+            id: profileMouse
+            anchors.fill: parent
+            enabled: !popup.inCall
+            hoverEnabled: true
+            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: popup.page = "profile"
+          }
+        }
         Column {
-          anchors.left: parent.left; anchors.leftMargin: Style.space(8)
+          anchors.left: back.visible ? back.right : self.visible ? self.right : parent.left
+          anchors.leftMargin: Style.space(back.visible || self.visible ? 10 : 8)
           anchors.verticalCenter: parent.verticalCenter
           Label {
-            text: popup.strings.t("title")
+            text: popup.shownPage === "profile" ? popup.strings.t("profile.title") : popup.shownPage === "settings" ? popup.strings.t("set.title") : popup.strings.t("title")
             font.pixelSize: Look.heading
             font.weight: Font.DemiBold
           }
           Label {
-            readonly property bool fine: popup.client.wantOffline || popup.client.connected
-            text: popup.client.wantOffline ? popup.strings.t("conn.youOff")
-                : popup.client.connected ? popup.strings.t("conn.ok") : popup.client.reachable ? popup.strings.t("conn.reconnecting") : popup.strings.t("conn.off")
+            readonly property string trouble: popup.client.trouble
+            readonly property bool fine: trouble !== "down" && (trouble !== "" || !popup.client.reachable || popup.client.connected)
+            visible: popup.shownPage === "main" && text !== ""
+            text: trouble === "missing" ? popup.strings.t("conn.missing") : trouble === "signedOut" ? popup.strings.t("conn.signedOut")
+                : trouble === "youOff" ? popup.strings.t("conn.youOff") : trouble === "down" ? popup.strings.t("conn.off")
+                : popup.client.connected ? popup.strings.t("conn.ok") : popup.client.reachable ? popup.strings.t("conn.reconnecting") : ""
             font.pixelSize: Look.small
             color: fine ? Look.fg : popup.client.reachable ? Signals.amber : Signals.red
             opacity: fine ? 0.6 : 1
           }
         }
-        OnlineSwitch {
+        Row {
           anchors.right: parent.right; anchors.rightMargin: Style.space(6)
           anchors.verticalCenter: parent.verticalCenter
-          checked: !popup.client.wantOffline
-          interactive: popup.client.prefsLoaded && (popup.client.wantOffline || popup.client.canToggleOnline)
-          onToggled: popup.client.wantOffline ? popup.widget.goOnline() : popup.widget.goOffline()
+          visible: popup.shownPage === "main"
+          spacing: Style.space(12)
+          IconButton {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: !popup.inCall
+            glyph: "\u{F0493}"
+            onTriggered: popup.page = "settings"
+          }
+          Switch {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: popup.client.trouble !== "missing" && popup.client.trouble !== "signedOut"
+            checked: !popup.client.wantOffline
+            interactive: popup.client.prefsLoaded && (popup.client.wantOffline || popup.client.canToggleOnline)
+            onToggled: popup.client.wantOffline ? popup.widget.goOnline() : popup.widget.goOffline()
+          }
         }
       }
       Item { width: 1; height: Style.space(10) }
+
+      Loader {
+        width: parent.width
+        active: popup.shownPage === "profile"
+        visible: active
+        sourceComponent: ProfilePage { card: popup }
+      }
+      Loader {
+        width: parent.width
+        active: popup.shownPage === "settings"
+        visible: active
+        sourceComponent: SettingsPage { card: popup }
+      }
 
       // ---- The call -------------------------------------------------------------
       Item {
@@ -268,43 +338,21 @@ PopupCard {
       }
 
       // ---- Why there is nobody to call --------------------------------------------
-      Column {
+      Loader {
         width: parent.width
-        visible: popup.phase === "offline"
-        topPadding: Style.space(12)
-        bottomPadding: Style.space(16)
-        spacing: Style.space(14)
-        Rectangle {
-          anchors.horizontalCenter: parent.horizontalCenter
-          width: Style.space(72); height: width; radius: width / 2
-          color: Look.raised
-          Glyph { anchors.centerIn: parent; text: popup.widget.glyph; font.pixelSize: Style.fontPx(2.5); opacity: 0.7 }
-        }
-        Column {
-          width: parent.width
-          spacing: Style.space(3)
-          Label {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            font.pixelSize: Look.heading
-            font.weight: Font.DemiBold
-            text: popup.client.wantOffline ? popup.strings.t("card.youOff") : popup.strings.t("status.offline")
-          }
-          Label {
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: parent.width - Style.space(40)
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            opacity: 0.6
-            text: popup.client.wantOffline ? popup.strings.t("card.youOffSub") : popup.strings.t("card.offlineSub")
-          }
-        }
-        PillAction {
-          anchors.horizontalCenter: parent.horizontalCenter
-          label: popup.client.wantOffline ? popup.strings.t("goOnline") : popup.strings.t("startTuple")
-          onTriggered: popup.client.wantOffline ? popup.widget.goOnline() : popup.client.follow()
-        }
+        active: popup.shownPage === "main" && popup.phase === "offline"
+        visible: active
+        sourceComponent: StatusNotice { card: popup }
       }
+
+      // ---- A newer Tuple ------------------------------------------------------------
+      UpdateBanner {
+        id: banner
+        card: popup
+        width: parent.width
+        visible: popup.shownPage === "main" && popup.idle && version !== "" && version !== popup.widget.prefs.skippedVersion
+      }
+      Item { width: 1; height: Look.gap; visible: banner.visible }
 
       // ---- People -------------------------------------------------------------------
       Column {
@@ -330,7 +378,7 @@ PopupCard {
       Grid {
         id: people
         readonly property bool alone: popup.client.onlineContacts.length === 1
-        visible: popup.tiles && popup.client.onlineContacts.length > 0
+        visible: popup.shownPage === "main" && popup.tiles && popup.client.onlineContacts.length > 0
         columns: alone ? 1 : 2
         spacing: Look.gap
         Repeater {
@@ -351,7 +399,7 @@ PopupCard {
         }
       }
       Label {
-        visible: popup.idle && popup.client.onlineContacts.length === 0
+        visible: popup.shownPage === "main" && popup.idle && popup.client.onlineContacts.length === 0
         width: parent.width
         text: popup.strings.t("nobody")
         horizontalAlignment: Text.AlignHCenter
@@ -362,7 +410,7 @@ PopupCard {
 
       Column {
         width: parent.width
-        visible: popup.client.missed.length > 0 && popup.phase !== "offline"
+        visible: popup.shownPage === "main" && popup.client.missed.length > 0 && popup.phase !== "offline"
         SectionTitle { text: popup.strings.t("section.missed") }
         RowGroup {
           Repeater {
@@ -383,7 +431,7 @@ PopupCard {
 
       Column {
         width: parent.width
-        visible: popup.client.reachable && !popup.tiles && popup.client.onlineContacts.length > 0
+        visible: popup.shownPage === "main" && popup.client.reachable && !popup.tiles && popup.client.onlineContacts.length > 0
         SectionTitle { text: popup.strings.t("section.online").arg(popup.client.onlineContacts.length) }
         RowGroup {
           Repeater {
@@ -411,7 +459,7 @@ PopupCard {
       // ---- Rooms ----------------------------------------------------------------------
       Column {
         width: parent.width
-        visible: popup.client.reachable && popup.client.rooms.length > 0
+        visible: popup.shownPage === "main" && popup.client.reachable && popup.client.rooms.length > 0
         SectionTitle { text: popup.strings.t("section.rooms") }
         Grid {
           id: roomGrid
@@ -442,7 +490,7 @@ PopupCard {
 
       Column {
         width: parent.width
-        visible: popup.client.reachable && popup.client.offlineContacts.length > 0
+        visible: popup.shownPage === "main" && popup.widget.prefs.showOffline && popup.client.reachable && popup.client.offlineContacts.length > 0
         SectionTitle { text: popup.strings.t("section.offline").arg(popup.client.offlineContacts.length) }
         RowGroup {
           Repeater {
